@@ -12,7 +12,7 @@
 
 import { useState, useMemo } from "react"
 import { Search, ChevronUp, ChevronDown, Eye, Power, Trash2, RefreshCw, Users } from "lucide-react"
-import type { TechnicianListItem } from "../services/techniciansService"
+import type { TechnicianListItem } from "@/services/techniciansService"
 
 interface TechniciansTableProps {
     technicians: TechnicianListItem[]

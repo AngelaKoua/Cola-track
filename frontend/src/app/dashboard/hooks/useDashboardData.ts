@@ -6,7 +6,7 @@
  */
 
 import { useState, useEffect, useCallback } from 'react'
-import { DashboardService, type DashboardOverviewResponse } from '../services/dashboardService'
+import { DashboardService, type DashboardOverviewResponse } from '@/services/dashboardService'
 
 export interface UseDashboardDataParams {
     startDate: string

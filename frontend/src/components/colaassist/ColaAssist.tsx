@@ -7,7 +7,7 @@ import {
     Send
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
-import { API_BASE } from '@/lib/config'
+import { sendAiChat } from '@/services/aiService'
 
 // ─── Types ───────────────────────────────────────────────────
 type ChatMessageRole = "user" | "model";
@@ -84,15 +84,7 @@ export default function ColaAssist() {
                 
             const contextPayload = getContext();
             
-            const response = await fetch(`${API_BASE}/api/ai/chat/`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ messages: apiMessages, context: contextPayload })
-            });
-            
-            if (!response.ok) throw new Error("API Error");
-            
-            const data = await response.json();
+            const data = await sendAiChat(apiMessages, contextPayload);
             const aiMsg: ChatMessageItem = {
                 role: "model",
                 content: data.explanation, 

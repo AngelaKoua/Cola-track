@@ -37,7 +37,7 @@ frontend/
     │       ├── iot-monitoring/
     │       ├── predictions/ # Prédictions ML et diagnostics
     │       ├── profile/
-    │       └── technicians/ # Gestion des techniciens (components/, hooks/, services/ propres)
+    │       └── technicians/ # Gestion des techniciens (components/, hooks/ propres)
     ├── components/          # Composants réutilisables, rangés par domaine
     │   ├── layout/          # Sidebar, Header, DashboardLayout
     │   ├── ui/              # Button, Card, Input, Modal
@@ -45,9 +45,13 @@ frontend/
     │   └── colaassist/      # Chatbot IA
     ├── context/             # État global (AuthContext, DataContext)
     ├── hooks/               # Hooks partagés
-    ├── lib/                 # Client API, utilitaires
-    ├── services/            # Appels API par domaine
+    ├── lib/                 # Infrastructure : config (URL API), auth (token), utilitaires
+    ├── services/            # TOUS les appels API, un fichier par domaine
+    │                        # (api, dashboard, technicians, incident, iot, ml, notification, user, ai)
     └── types/               # Types TypeScript partagés
 ```
+
+Règle simple : un composant ou une page n'appelle jamais `fetch` directement,
+il passe par un fichier de `src/services/`.
 
 L'alias `@/` pointe vers `src/` (voir [tsconfig.json](tsconfig.json)).

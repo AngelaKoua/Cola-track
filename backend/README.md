@@ -240,17 +240,19 @@ curl "http://localhost:8000/api/osmoseur?page=1&page_size=20&sort_by=created_at&
 
 ## 🧪 Testing
 
-The `tests/` folder holds manual check scripts (most of them need the API
-running on `localhost:8000` and/or a seeded database). Run them from the
-`backend/` directory as modules so that `app` can be imported:
+The automated suite lives in `tests/` and never touches a real database
+(`tests/conftest.py` points `DATABASE_URL` at an unreachable placeholder):
 
 ```bash
-# Example: end-to-end incident flow (FastAPI TestClient)
-python -m tests.test_incident_flow
-
-# Example: AI chat endpoint (API must be running)
-python -m tests.test_expert
+# From backend/
+python -m pytest
 ```
+
+It covers access control on protected routes, the production `SECRET_KEY`
+guard and the data warehouse time keys.
+
+Manual checks against a running API or a real database (some of them modify
+or delete data) are in `scripts/checks/` — see [scripts/README.md](scripts/README.md).
 
 ## 🔧 Development
 
@@ -268,18 +270,19 @@ backend/
 │   ├── services/            # Business logic
 │   │   └── ai/              # 5-layer AI engine + Gemini chatbot
 │   ├── repositories/        # Data access layer (telemetry)
-│   ├── jobs/                # Background workers (ML inference every 5 min)
-│   ├── ml_models/           # Trained ML models (.joblib) — written by data-science/train_models.py
-│   └── utils/
+│   ├── jobs/                # Background tasks: ML inference + overdue-incident checks
+│   └── ml_models/           # Trained ML models (.joblib) — written by data-science/train_models.py
 ├── analytics/               # BI endpoints (/analytics) on the data warehouse
 ├── datawarehouse/           # ETL + star schema (dw_schema.sql)
 ├── alembic/                 # Database migrations
-├── scripts/                 # One-off utility scripts (run with `python -m scripts.<folder>.<name>`)
+├── scripts/                 # Manual scripts — see scripts/README.md (some delete data!)
 │   ├── seed/                # Populate the database (users, machine data)
 │   ├── db/                  # Inspect / migrate / reset the database
 │   ├── etl/                 # Run and verify the data warehouse ETL
+│   ├── checks/              # Manual API checks (need a running API)
 │   └── debug/               # Debugging helpers
-├── tests/                   # Manual check scripts
+├── tests/                   # Automated pytest suite (no database needed)
+├── pytest.ini               # Restricts pytest to tests/
 ├── env.example              # Environment template (copy to .env)
 ├── requirements.txt         # Python dependencies
 ├── setup.ps1                # Automated setup (Windows)

@@ -5,7 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter }
 import { Button } from "@/components/ui/Button"
 import { Input } from "@/components/ui/Input"
 import { useAuth } from "@/context/AuthContext"
-import { profileApi } from "@/lib/api"
+import { profileApi } from "@/services/api"
 import {
     User,
     Shield,

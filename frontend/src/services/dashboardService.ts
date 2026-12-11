@@ -5,7 +5,7 @@
  * Provides typed interfaces for API responses.
  */
 
-import type { KPIStatus, TrendDirection } from '../config/kpiThresholds'
+import type { KPIStatus, TrendDirection } from '@/app/dashboard/config/kpiThresholds'
 import { API_BASE } from '@/lib/config'
 
 

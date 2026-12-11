@@ -13,7 +13,7 @@ import {
     type TechnicianDetail,
     type TechnicianCreate,
     type TechnicianUpdate
-} from '../services/techniciansService'
+} from '@/services/techniciansService'
 
 export interface UseTechniciansReturn {
     // Data

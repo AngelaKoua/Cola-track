@@ -162,6 +162,17 @@ export const authApi = {
         }
 
         return response.json()
+    },
+
+    /** Passwordless, read-only demo session (button "Voir la démo" on the login page). */
+    async demoLogin(): Promise<{ access_token: string, token_type: string, role: string, username: string, user_id: number }> {
+        const response = await fetch(`${API_BASE}/token/demo`, { method: 'POST' })
+
+        if (!response.ok) {
+            throw new Error('Demo login failed')
+        }
+
+        return response.json()
     }
 }
 

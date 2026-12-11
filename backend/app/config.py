@@ -125,6 +125,19 @@ class Settings(BaseSettings):
     """
 
     # ============================================================================
+    # DEMO MODE (public "Voir la démo" button on the login page)
+    # ============================================================================
+    DEMO_ENABLED: bool = True
+    """
+    Allow passwordless login as a read-only demo account (POST /token/demo).
+    Demo tokens can browse everything but every write request is rejected (403).
+    Set to False to remove public access.
+    """
+
+    DEMO_USERNAME: str = "demo"
+    """Username of the demo account (created automatically on first demo login)"""
+
+    # ============================================================================
     # AI / LLM CONFIGURATION
     # ============================================================================
     GEMINI_API_KEY: str = ""

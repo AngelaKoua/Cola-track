@@ -30,7 +30,7 @@ from app.routers import ml_advanced  # Import Advanced ML Router
 from app.routers import ai_chat  # Import AI Chat Router
 from analytics.router import router as analytics_router
 from app.services.ws_manager import ws_manager
-from app.services.scheduler import deadline_scheduler
+from app.jobs.deadline_scheduler import deadline_scheduler
 from app.jobs.inference_scheduler import inference_worker
 
 import asyncio
@@ -156,6 +156,30 @@ app = FastAPI(
 # Add rate limiter to app state
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+
+
+# ============================================================================
+# DEMO MODE: READ-ONLY ENFORCEMENT
+# ============================================================================
+# Registered BEFORE CORSMiddleware so that CORS wraps it and the 403 below
+# still carries CORS headers (otherwise the browser reports a CORS error).
+
+_SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+_DEMO_ALLOWED_WRITES = {f"{settings.API_V1_PREFIX}/ai/chat"}  # chatbot: computes an answer, stores nothing
+
+
+@app.middleware("http")
+async def demo_read_only(request: Request, call_next):
+    """Reject every write request made with a demo token (see /token/demo)."""
+    if request.method not in _SAFE_METHODS and request.url.path.rstrip("/") not in _DEMO_ALLOWED_WRITES:
+        authorization = request.headers.get("authorization", "")
+        scheme, _, token = authorization.partition(" ")
+        if scheme.lower() == "bearer" and auth.is_demo_token(token):
+            return JSONResponse(
+                status_code=status.HTTP_403_FORBIDDEN,
+                content={"detail": "Mode démo : consultation uniquement, les modifications sont désactivées."},
+            )
+    return await call_next(request)
 
 
 # ============================================================================

@@ -2,7 +2,7 @@
 
 import React, { createContext, useContext, useState, useEffect } from "react"
 import { OsmoseurData, RemplisseuseData, OsmoseurApiRequest, RemplisseuseApiRequest } from "@/types"
-import { osmoseurApi, remplisseuseApi } from "@/lib/api"
+import { osmoseurApi, remplisseuseApi } from "@/services/api"
 
 interface DataContextType {
     osmoseurList: OsmoseurData[]

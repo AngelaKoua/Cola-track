@@ -10,7 +10,7 @@
 
 import { Users, UserCheck, UserX, Database } from "lucide-react"
 import { KPICard } from "@/components/dashboard/KPICard"
-import type { TechnicianSummaryStats } from "../services/techniciansService"
+import type { TechnicianSummaryStats } from "@/services/techniciansService"
 
 interface TechniciansKPICardsProps {
     stats: TechnicianSummaryStats | null

@@ -2,7 +2,7 @@
 
 import { AlertCircle, AlertTriangle, Info, X } from "lucide-react"
 import { useState } from "react"
-import type { Alert } from "../services/dashboardService"
+import type { Alert } from "@/services/dashboardService"
 
 interface AlertBannerProps {
     alerts: Alert[]

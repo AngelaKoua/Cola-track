@@ -2,8 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import Modal from '@/components/ui/Modal';
 import { Incident, IncidentCreate, IncidentUpdate } from '@/types/incident';
 import { Loader2 } from 'lucide-react';
-import { API_BASE } from '@/lib/config'
-import { authHeaders } from '@/lib/auth'
+import { searchUsers as fetchUsers, PlatformUser } from '@/services/userService'
 
 interface IncidentModalProps {
     isOpen: boolean;
@@ -13,14 +12,6 @@ interface IncidentModalProps {
     isSaving?: boolean;
     isViewMode?: boolean;
 }
-
-interface PlatformUser {
-    id: number;
-    username: string;
-    role: string;
-}
-
-const API_URL = API_BASE;
 
 const LIGNES = ["Ligne 1", "Ligne 2", "Traitement Eaux"];
 const EQUIPEMENTS = ["Remplisseuse", "Osmoseur", "Etiqueteuse", "Fardeleuse", "Palettiseur", "Convoyeur", "Mixer", "Chaudière"];
@@ -103,12 +94,9 @@ const IncidentModal: React.FC<IncidentModalProps> = ({ isOpen, onClose, onSave, 
         }
         setIsSearching(true);
         try {
-            const res = await fetch(`${API_URL}/api/users/list?search=${encodeURIComponent(query)}`, { headers: authHeaders() });
-            if (res.ok) {
-                const data: PlatformUser[] = await res.json();
-                setUserResults(data);
-                setShowDropdown(data.length > 0);
-            }
+            const data = await fetchUsers(query);
+            setUserResults(data);
+            setShowDropdown(data.length > 0);
         } catch {
             setUserResults([]);
         } finally {
@@ -136,11 +124,9 @@ const IncidentModal: React.FC<IncidentModalProps> = ({ isOpen, onClose, onSave, 
     // Load all users on focus (shows full list for quick selection)
     const handleSearchFocus = () => {
         if (userSearch.length === 0) {
-            searchUsers(''); // Will not trigger if < 1 char
-            // Instead, fetch all users
-            fetch(`${API_URL}/api/users/list?search=`, { headers: authHeaders() })
-                .then(res => res.ok ? res.json() : [])
-                .then((data: PlatformUser[]) => {
+            // Empty search: load every user
+            fetchUsers('')
+                .then((data) => {
                     setUserResults(data);
                     setShowDropdown(data.length > 0);
                 })

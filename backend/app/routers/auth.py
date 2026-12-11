@@ -1,3 +1,4 @@
+import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Annotated
 
@@ -5,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from jose import JWTError, jwt
 from passlib.context import CryptContext
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -80,12 +82,60 @@ async def login_for_access_token(
             detail="Incorrect username or password",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    access_token_expires = timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
+    return _token_response(user)
+
+
+def _token_response(user: User) -> Token:
+    """Issue a JWT for `user`. The demo account always gets the read-only `demo` claim."""
+    claims = {"sub": user.username, "role": user.role}
+    if user.username == settings.DEMO_USERNAME:
+        claims["demo"] = True
     access_token = create_access_token(
-        data={"sub": user.username, "role": user.role},
-        expires_delta=access_token_expires
+        data=claims,
+        expires_delta=timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
     )
     return Token(access_token=access_token, token_type="bearer", role=user.role, username=user.username, user_id=user.id)
+
+
+def is_demo_token(token: str) -> bool:
+    """True if `token` is a valid JWT issued to the read-only demo account."""
+    try:
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+    except JWTError:
+        return False
+    return bool(payload.get("demo"))
+
+
+@router.post("/token/demo", response_model=Token)
+def demo_login(db: Session = Depends(get_db)):
+    """
+    Passwordless login for visitors (e.g. recruiters) as a read-only manager.
+    The demo account is created on first use with a random, never-shared password.
+    Write requests made with a demo token are rejected by the middleware in main.py.
+    """
+    if not settings.DEMO_ENABLED:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Demo mode is disabled")
+
+    user = db.query(User).filter(User.username == settings.DEMO_USERNAME).first()
+    if user is None:
+        user = User(
+            username=settings.DEMO_USERNAME,
+            password_hash=get_password_hash(secrets.token_urlsafe(32)),
+            role="manager",
+            is_active=True,
+        )
+        db.add(user)
+        try:
+            db.commit()
+        except IntegrityError:  # created concurrently by another request
+            db.rollback()
+            user = db.query(User).filter(User.username == settings.DEMO_USERNAME).one()
+        else:
+            db.refresh(user)
+
+    if not user.is_active:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Demo mode is disabled")
+    return _token_response(user)
 
 
 @router.get("/api/users/list")
@@ -98,7 +148,7 @@ def list_users(
     List active users, optionally filtered by username search.
     Used for autocomplete in incident assignment (requires authentication).
     """
-    query = db.query(User).filter(User.is_active == True)
+    query = db.query(User).filter(User.is_active == True, User.username != settings.DEMO_USERNAME)
     if search:
         query = query.filter(User.username.ilike(f"%{search}%"))
     users = query.order_by(User.username).limit(50).all()

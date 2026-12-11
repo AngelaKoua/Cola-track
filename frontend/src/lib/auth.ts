@@ -1,6 +1,6 @@
 // Helpers for calling protected backend routes with the JWT stored at login (see AuthContext).
 
-const SESSION_KEYS = ['token', 'role', 'username', 'user_id']
+export const SESSION_KEYS = ['token', 'role', 'username', 'user_id', 'demo']
 
 /** Authorization header for the current session (empty when logged out). */
 export function authHeaders(): Record<string, string> {

@@ -1,22 +1,35 @@
 "use client"
 
 import { useState } from "react"
-import { useRouter } from "next/navigation"
 import Image from "next/image"
 import { motion } from "framer-motion"
 import { Button } from "@/components/ui/Button"
 import { Input } from "@/components/ui/Input"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from "@/components/ui/Card"
-import { Lock, Mail, ArrowRight } from "lucide-react"
+import { Lock, Mail, ArrowRight, Eye } from "lucide-react"
 import { useAuth } from "@/context/AuthContext"
 
 export default function LoginPage() {
-  const router = useRouter()
   const { login } = useAuth()
   const [isLoading, setIsLoading] = useState(false)
+  const [isDemoLoading, setIsDemoLoading] = useState(false)
   const [username, setUsername] = useState("")
   const [password, setPassword] = useState("")
   const [error, setError] = useState("")
+
+  const handleDemo = async () => {
+    setIsDemoLoading(true)
+    setError("")
+    try {
+      const { authApi } = await import("@/services/api")
+      const data = await authApi.demoLogin()
+      login(data.username, data.role, data.access_token, data.user_id, true)
+    } catch (err) {
+      console.error(err)
+      setError("La démo est indisponible pour le moment. Réessayez dans quelques instants.")
+      setIsDemoLoading(false)
+    }
+  }
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -26,14 +39,14 @@ export default function LoginPage() {
     try {
       // Dynamic import to avoid SSR issues if api.ts uses browser-only features, though in this case it's fine.
       // Better to import at top, but for replacing logic block:
-      const { authApi } = await import("@/lib/api")
+      const { authApi } = await import("@/services/api")
       const data = await authApi.login(username, password)
 
       // Use AuthContext login which handles storage and state update
       login(data.username, data.role, data.access_token, data.user_id)
 
       // Router push is handled inside login() but redundancy is fine or we can rely on context
-    } catch (err: any) {
+    } catch (err) {
       console.error(err)
       setError("Identifiants incorrects. Veuillez réessayer.")
       setIsLoading(false)
@@ -112,7 +125,7 @@ export default function LoginPage() {
               <Button
                 type="submit"
                 className="w-full bg-primary hover:bg-primary/90 text-white"
-                disabled={isLoading}
+                disabled={isLoading || isDemoLoading}
               >
                 {isLoading ? (
                   "Connexion en cours..."
@@ -130,11 +143,33 @@ export default function LoginPage() {
                 Mot de passe oublié ?
               </a>
             </div>
-            <div className="relative w-full">
+            <div className="relative w-full py-2">
               <div className="absolute inset-0 flex items-center">
                 <span className="w-full border-t border-gray-200" />
               </div>
+              <div className="relative flex justify-center text-xs uppercase">
+                <span className="bg-white px-2 text-gray-400">ou</span>
+              </div>
             </div>
+            <Button
+              type="button"
+              variant="secondary"
+              className="w-full"
+              onClick={handleDemo}
+              disabled={isLoading || isDemoLoading}
+            >
+              {isDemoLoading ? (
+                "Chargement de la démo..."
+              ) : (
+                <>
+                  <Eye className="mr-2 h-4 w-4" /> Voir la démo
+                </>
+              )}
+            </Button>
+            <p className="text-xs text-center text-gray-400">
+              Accès sans compte, en consultation seule.
+              {isDemoLoading && " Le premier chargement peut prendre jusqu'à une minute."}
+            </p>
           </CardFooter>
         </Card>
 

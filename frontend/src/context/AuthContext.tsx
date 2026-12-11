@@ -1,18 +1,20 @@
 "use client"
 
 import React, { createContext, useContext, useEffect, useState } from "react"
-import { useRouter, usePathname } from "next/navigation"
-import { authApi } from "@/lib/api"
+import { useRouter } from "next/navigation"
+import { SESSION_KEYS } from "@/lib/auth"
 
 interface User {
     username: string
     role: "technician" | "manager"
     userId: number
+    /** Read-only demo session: the backend rejects every modification. */
+    isDemo: boolean
 }
 
 interface AuthContextType {
     user: User | null
-    login: (username: string, role: string, token: string, userId: number) => void
+    login: (username: string, role: string, token: string, userId: number, isDemo?: boolean) => void
     logout: () => void
     isLoading: boolean
 }
@@ -23,7 +25,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const [user, setUser] = useState<User | null>(null)
     const [isLoading, setIsLoading] = useState(true)
     const router = useRouter()
-    const pathname = usePathname()
 
     useEffect(() => {
         // Initialize from local storage
@@ -31,27 +32,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const role = localStorage.getItem("role") as "technician" | "manager"
         const username = localStorage.getItem("username")
         const storedUserId = localStorage.getItem("user_id")
+        const isDemo = localStorage.getItem("demo") === "1"
 
         if (token && role && username && storedUserId) {
-            setUser({ username, role, userId: parseInt(storedUserId) })
+            setUser({ username, role, userId: parseInt(storedUserId), isDemo })
         }
         setIsLoading(false)
     }, [])
 
-    const login = (username: string, role: string, token: string, userId: number) => {
+    const login = (username: string, role: string, token: string, userId: number, isDemo = false) => {
         localStorage.setItem("token", token)
         localStorage.setItem("role", role)
         localStorage.setItem("username", username)
         localStorage.setItem("user_id", String(userId))
-        setUser({ username, role: role as "technician" | "manager", userId })
+        if (isDemo) localStorage.setItem("demo", "1")
+        else localStorage.removeItem("demo")
+        setUser({ username, role: role as "technician" | "manager", userId, isDemo })
         router.push("/dashboard")
     }
 
     const logout = () => {
-        localStorage.removeItem("token")
-        localStorage.removeItem("role")
-        localStorage.removeItem("username")
-        localStorage.removeItem("user_id")
+        SESSION_KEYS.forEach((key) => localStorage.removeItem(key))
         setUser(null)
         router.push("/")
     }
