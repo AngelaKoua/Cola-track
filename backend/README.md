@@ -1,362 +1,247 @@
-# CTrack Backend API
+# Colatrack — Backend (API FastAPI)
 
-Professional FastAPI backend for the CTrack industrial monitoring system. This API manages data for two industrial machines: **Osmoseur** (reverse osmosis water treatment) and **Remplisseuse** (bottle filling machine).
+API REST et temps réel de Colatrack : gestion des mesures des deux machines (osmoseur,
+remplisseuse), incidents, techniciens, notifications, prédictions ML, moteur d'aide à la
+décision, chatbot Gemini et Business Intelligence sur un data warehouse.
 
-## 🚀 Features
+**Stack :** Python 3.12 · FastAPI · SQLAlchemy 2 · Pydantic 2 · PostgreSQL · scikit-learn · XGBoost · JWT · WebSockets
 
-- **RESTful API** with FastAPI
-- **PostgreSQL Database** with SQLAlchemy ORM
-- **JWT Authentication** for secure access
-- **CORS Support** for Next.js frontend integration
-- **Rate Limiting** to prevent API abuse
-- **Pagination & Sorting** for efficient data retrieval
-- **Data Validation** with Pydantic schemas
-- **Database Migrations** with Alembic
-- **Comprehensive API Documentation** (Swagger UI & ReDoc)
-- **Type Safety** with Python type hints
+---
 
-## 📋 Prerequisites
+## Sommaire
 
-- Python 3.10 or higher
-- PostgreSQL 12 or higher
-- pip (Python package manager)
+- [Architecture](#architecture)
+- [Fonctionnalités et routes](#fonctionnalités-et-routes)
+- [Moteur IA](#moteur-ia)
+- [Data warehouse et BI](#data-warehouse-et-bi)
+- [Sécurité](#sécurité)
+- [Installation](#installation)
+- [Configuration](#configuration)
+- [Tests](#tests)
+- [Déploiement](#déploiement)
+- [Structure du dossier](#structure-du-dossier)
 
-## 🛠️ Installation
+---
 
-### 1. Clone the Repository
+## Architecture
+
+Le code suit une architecture en couches : une route ne parle jamais directement à la base,
+elle passe par un service.
+
+```text
+Requête HTTP
+   │
+   ▼
+routers/        → valide l'entrée (schemas/ Pydantic), vérifie les droits, appelle un service
+   │
+   ▼
+services/       → logique métier (calculs, règles, IA, notifications, e-mails)
+   │
+   ▼
+models/ + repositories/  → accès aux données via SQLAlchemy
+   │
+   ▼
+PostgreSQL  (tables opérationnelles · schéma iot · schéma dw)
+```
+
+En parallèle, deux **tâches de fond** démarrent avec l'application ([app/jobs/](app/jobs/)) :
+
+| Tâche | Rôle | Fréquence |
+| --- | --- | --- |
+| `inference_scheduler` | Lance les modèles ML sur chaque machine et enregistre les prédictions | 30 min (`INFERENCE_INTERVAL_SECONDS`) |
+| `deadline_scheduler` | Détecte les incidents en retard et notifie les responsables | 30 min (`DEADLINE_CHECK_INTERVAL_SECONDS`) |
+
+## Fonctionnalités et routes
+
+La documentation interactive complète est générée automatiquement : **<http://localhost:8000/docs>**
+(Swagger) et **/redoc**.
+
+| Domaine | Préfixe | Principales opérations |
+| --- | --- | --- |
+| Authentification | `/token`, `/token/demo`, `/api/users` | Connexion JWT, connexion démo, liste des utilisateurs*, changement de mot de passe* |
+| Osmoseur | `/api/osmoseur` | CRUD paginé et trié, dernière mesure, statistiques |
+| Remplisseuse | `/api/remplisseuse` | CRUD paginé et trié, dernière mesure, statistiques |
+| IoT | `/api/iot/osmoseur` | Ingestion de lectures capteurs, dernière lecture, historique, état de l'équipement |
+| Incidents | `/api/incidents` | CRUD, résolution, KPI |
+| Notifications | `/api/notifications` + WebSocket `/ws/notifications/{user_id}` | Liste, compteur non lus, marquer comme lu, push temps réel |
+| Techniciens | `/api/technicians` | CRUD, statut, statistiques, e-mail de bienvenue — **réservé aux managers** |
+| Prédictions ML | `/api/ml` | Dernières prédictions, durée de vie restante (RUL) |
+| Analyse avancée | `/api/ml/advanced/{machine_id}` | Timeline, comparaison au fonctionnement normal, tendances, prévision, diagnostic, recommandations, explicabilité |
+| Chatbot | `/api/ai/chat` | Réponse contextuelle de ColaAssist (Gemini) |
+| BI | `/analytics` | KPI globaux, séries temporelles, classement des techniciens, corrélations |
+| Administration | `/admin` | Lancement de l'ETL du data warehouse — **réservé aux managers** |
+
+\* nécessite d'être connecté.
+
+## Moteur IA
+
+Les modèles entraînés (`app/ml_models/*.joblib`) sont produits par
+[data-science/train_models.py](../data-science/train_models.py) et chargés par
+[app/services/ml_service.py](app/services/ml_service.py) :
+
+| Modèle | Sortie |
+| --- | --- |
+| Isolation Forest (par machine) | Score d'anomalie |
+| XGBoost (par machine) | Probabilité de panne dans les 24 h |
+| Gradient Boosting Regressor (par machine) | Indice de santé |
+| Random Forest / Régression logistique | Risque qualité (remplisseuse) |
+
+Les caractéristiques (dérivées, moyennes glissantes) sont calculées à la volée par
+[app/services/feature_service.py](app/services/feature_service.py), avec un cache mémoire
+à durée limitée pour éviter de relancer les mêmes requêtes.
+
+Au-dessus des modèles, [app/services/ai/](app/services/ai/) organise l'analyse en **5 couches** :
+
+| Couche | Fichier | Répond à |
+| --- | --- | --- |
+| 1. Situation | `situation_engine.py` | Que se passe-t-il maintenant ? |
+| 2. Anomalies | `anomaly_engine.py` | Quels paramètres dérivent ? (z-score, détection de dérive) |
+| 3. Diagnostic | `diagnostic_engine.py` | Quelle est la cause probable ? (motifs de panne + confiance) |
+| 4. Pronostic | `prognostic_engine.py` | Quelle évolution, quelle durée de vie restante ? |
+| 5. Décision | `decision_engine.py` | Quoi faire, avec quelle priorité et quel délai ? |
+| Transverse | `explainability.py` | Quelles variables pèsent dans la prédiction ? |
+
+Le chatbot ([app/services/ai/chat_service.py](app/services/ai/chat_service.py)) appelle l'API
+Gemini avec l'historique de la conversation, la page consultée et les indicateurs affichés, et
+s'appuie sur un guide métier ([colatrack_guide.txt](app/services/ai/colatrack_guide.txt)).
+
+## Data warehouse et BI
+
+- **Schéma en étoile** (`dw`) : [datawarehouse/dw_schema.sql](datawarehouse/dw_schema.sql)
+  - dimensions `dim_time` (heure, clé `YYYYMMDDHH24` en UTC) et `dim_technician` ;
+  - faits `fact_osmoseur_hourly`, `fact_remplisseuse_hourly`, `fact_incident`.
+- **ETL** : [datawarehouse/etl_dw.py](datawarehouse/etl_dw.py). Requêtes ensemblistes,
+  relançable sans créer de doublons, environ 25 s sur Neon.
+- **API BI** : [analytics/](analytics/README.md). Requêtes SQL natives sur le schéma `dw` uniquement.
+
+## Sécurité
+
+- **JWT** signé (HS256), durée de validité configurable, mots de passe hachés avec **bcrypt**.
+- **Rôles** : `technician` et `manager`. Les routes techniciens et administration exigent `manager`.
+- **Garde au démarrage** : en production (`DEBUG=False`), l'API refuse de démarrer si
+  `SECRET_KEY` fait moins de 32 caractères ou est la valeur d'exemple.
+- **Mode démo** (`POST /token/demo`) : compte `demo` créé automatiquement, avec un mot de passe aléatoire
+  jamais communiqué. Son jeton porte la mention `demo`. Un middleware rejette (403) toute requête
+  d'écriture faite avec ce jeton, quel que soit le client utilisé.
+- **CORS** limité aux origines déclarées dans `CORS_ORIGINS`.
+- Validation de toutes les entrées par Pydantic, requêtes paramétrées via SQLAlchemy.
+- Aucun secret dans le code : tout passe par `.env` (non versionné).
+
+## Installation
+
+Prérequis : **Python 3.12** et une base PostgreSQL (locale ou [Neon](https://neon.tech)).
 
 ```bash
 cd backend
-```
-
-### 2. Create Virtual Environment
-
-```bash
-# Windows
 python -m venv .venv
-.venv\Scripts\activate
-
-# Linux/Mac
-python3 -m venv .venv
-source .venv/bin/activate
-```
-
-### 3. Install Dependencies
-
-```bash
+.venv\Scripts\activate                  # Linux/Mac : source .venv/bin/activate
 pip install -r requirements.txt
+copy env.example .env                   # Linux/Mac : cp env.example .env
 ```
 
-### 4. Configure PostgreSQL Database
+Sous Windows, [setup.ps1](setup.ps1) automatise ces étapes.
 
-Create a new PostgreSQL database:
-
-```sql
--- Connect to PostgreSQL
-psql -U postgres
-
--- Create database
-CREATE DATABASE ctrack_db;
-
--- Create user (optional)
-CREATE USER ctrack_user WITH PASSWORD 'your_password';
-GRANT ALL PRIVILEGES ON DATABASE ctrack_db TO ctrack_user;
-```
-
-### 5. Configure Environment Variables
-
-Copy the example environment file and update it with your settings:
+Renseigner au minimum `DATABASE_URL` et `SECRET_KEY` dans `.env`, puis initialiser la base :
 
 ```bash
-# Windows
-copy env.example .env
+# 1. Tables opérationnelles : créées automatiquement au premier démarrage si DEBUG=True
+uvicorn app.main:app --reload
 
-# Linux/Mac
-cp env.example .env
+# 2. Comptes technician et manager (mots de passe affichés une seule fois)
+python -m scripts.seed.seed_users
+
+# 3. Données de démonstration (⚠️ efface les mesures existantes)
+python -m scripts.seed.seed_realistic_data_2026
+
+# 4. Data warehouse : créer le schéma, puis lancer l'ETL
+psql "$DATABASE_URL" -f datawarehouse/dw_schema.sql
+python -m scripts.etl.run_etl
 ```
 
-Edit `.env` file:
+Tous les scripts disponibles et leur niveau de risque sont décrits dans
+[scripts/README.md](scripts/README.md). Lisez-le avant d'en lancer un sur la base de production.
 
-```env
-# Database Configuration
-DATABASE_URL=postgresql://postgres:your_password@localhost:5432/ctrack_db
+L'API est ensuite disponible sur <http://localhost:8000>. Depuis `frontend/`, `npm run dev`
+lance le backend et le frontend en même temps.
 
-# API Configuration
-API_V1_PREFIX=/api
-PROJECT_NAME=CTrack API
-DEBUG=True
+## Configuration
 
-# CORS Configuration (Next.js frontend)
-CORS_ORIGINS=http://localhost:3000,http://127.0.0.1:3000
+Variables lues depuis `.env` ([app/config.py](app/config.py), modèle : [env.example](env.example)) :
 
-# JWT Authentication
-# Generate with: openssl rand -hex 32
-SECRET_KEY=your-secret-key-here-change-this-in-production
-ALGORITHM=HS256
-ACCESS_TOKEN_EXPIRE_MINUTES=30
+| Variable | Rôle | Défaut |
+| --- | --- | --- |
+| `DATABASE_URL` | Connexion PostgreSQL | base locale |
+| `SECRET_KEY` | Clé de signature JWT (≥ 32 caractères en production) | valeur d'exemple |
+| `DEBUG` | Mode développement (création des tables, erreurs détaillées) | `True` |
+| `CORS_ORIGINS` | Origines autorisées, séparées par des virgules | `http://localhost:3000,…` |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | Durée de validité d'un jeton | `30` |
+| `DEMO_ENABLED` | Active le bouton « Voir la démo » | `True` |
+| `INFERENCE_INTERVAL_SECONDS` | Fréquence du job d'inférence ML | `1800` |
+| `DEADLINE_CHECK_INTERVAL_SECONDS` | Fréquence de contrôle des échéances | `1800` |
+| `GEMINI_API_KEY` | Clé de l'API Gemini (chatbot) | vide |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL` | Envoi des e-mails de bienvenue | vide |
+| `PLATFORM_URL` | URL du site incluse dans les e-mails | `http://localhost:3000` |
+| `SQL_ECHO` | Affiche chaque requête SQL (débogage) | `False` |
+| `RATE_LIMIT_PER_MINUTE` | Limite de requêtes par IP sur la route racine | `60` |
 
-# Rate Limiting
-RATE_LIMIT_PER_MINUTE=60
-```
-
-### 6. Initialize Database
-
-#### Option A: Using Alembic Migrations (Recommended)
+## Tests
 
 ```bash
-# Initialize Alembic (first time only)
-alembic init alembic
-
-# Create initial migration
-alembic revision --autogenerate -m "Initial migration"
-
-# Apply migrations
-alembic upgrade head
-```
-
-#### Option B: Direct Table Creation (Development Only)
-
-The tables will be created automatically when you run the application in DEBUG mode.
-
-## 🏃 Running the Application
-
-### Development Mode
-
-```bash
-# Using uvicorn directly
-uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
-
-# Or using Python
-python -m app.main
-```
-
-The API will be available at:
-- **API**: http://localhost:8000
-- **Swagger UI**: http://localhost:8000/docs
-- **ReDoc**: http://localhost:8000/redoc
-
-### Production Mode
-
-```bash
-# Set DEBUG=False in .env first
-uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 4
-```
-
-## 📚 API Documentation
-
-### Interactive Documentation
-
-Once the server is running, visit:
-- **Swagger UI**: http://localhost:8000/docs (interactive API testing)
-- **ReDoc**: http://localhost:8000/redoc (clean API documentation)
-
-### API Endpoints
-
-#### Osmoseur Endpoints
-
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| POST | `/api/osmoseur` | Create new record |
-| GET | `/api/osmoseur` | List all records (paginated) |
-| GET | `/api/osmoseur/{id}` | Get single record |
-| PUT | `/api/osmoseur/{id}` | Update record |
-| DELETE | `/api/osmoseur/{id}` | Delete record |
-| GET | `/api/osmoseur/latest` | Get most recent record |
-| GET | `/api/osmoseur/stats` | Get statistical summary |
-
-#### Remplisseuse Endpoints
-
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| POST | `/api/remplisseuse` | Create new record |
-| GET | `/api/remplisseuse` | List all records (paginated) |
-| GET | `/api/remplisseuse/{id}` | Get single record |
-| PUT | `/api/remplisseuse/{id}` | Update record |
-| DELETE | `/api/remplisseuse/{id}` | Delete record |
-| GET | `/api/remplisseuse/latest` | Get most recent record |
-| GET | `/api/remplisseuse/stats` | Get statistical summary |
-
-### Example Requests
-
-#### Create Osmoseur Record
-
-```bash
-curl -X POST "http://localhost:8000/api/osmoseur" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "debit_permeat": 15000,
-    "debit_concentrat": 5000,
-    "taux_recuperation": 75.0,
-    "conductivite_permeat": 15.0,
-    "ph_entree": 7.2,
-    "ph_sortie": 6.8,
-    "turbidite": 0.5,
-    "chlore_libre": 0.1,
-    "durete_totale": 0.0,
-    "tds": 10.0
-  }'
-```
-
-#### Get Paginated Records
-
-```bash
-curl "http://localhost:8000/api/osmoseur?page=1&page_size=20&sort_by=created_at&sort_order=desc"
-```
-
-## 🗄️ Database Schema
-
-### Osmoseur Table
-
-| Column | Type | Description |
-|--------|------|-------------|
-| id | UUID | Primary key |
-| debit_permeat | Float | Permeate flow rate (L/h) |
-| debit_concentrat | Float | Concentrate flow rate (L/h) |
-| taux_recuperation | Float | Recovery rate (%) |
-| conductivite_permeat | Float | Permeate conductivity (µS/cm) |
-| ph_entree | Float | Inlet pH |
-| ph_sortie | Float | Outlet pH |
-| turbidite | Float | Turbidity (NTU) |
-| chlore_libre | Float | Free chlorine (mg/L) |
-| durete_totale | Float | Total hardness (°f) |
-| tds | Float | Total Dissolved Solids (ppm) |
-| created_at | DateTime | Creation timestamp |
-| updated_at | DateTime | Last update timestamp |
-
-### Remplisseuse Table
-
-| Column | Type | Description |
-|--------|------|-------------|
-| id | UUID | Primary key |
-| temperature_remplissage | Float | Filling temperature (°C) |
-| volume_remplissage | Float | Fill volume (L) |
-| carbonation | Float | CO₂ level (g/L) |
-| mtbf | Float | Mean Time Between Failures (h) |
-| rendement | Float | Production efficiency (%) |
-| conso_air_co2 | Float | Air/CO₂ consumption (m³/h) |
-| vibrations | Float | Motor vibrations (mm/s) |
-| created_at | DateTime | Creation timestamp |
-| updated_at | DateTime | Last update timestamp |
-
-## 🧪 Testing
-
-The automated suite lives in `tests/` and never touches a real database
-(`tests/conftest.py` points `DATABASE_URL` at an unreachable placeholder):
-
-```bash
-# From backend/
 python -m pytest
 ```
 
-It covers access control on protected routes, the production `SECRET_KEY`
-guard and the data warehouse time keys.
+27 tests ([tests/](tests/)) qui **ne touchent aucune base de données** : `conftest.py` pointe
+`DATABASE_URL` vers une adresse injoignable. Ils couvrent :
 
-Manual checks against a running API or a real database (some of them modify
-or delete data) are in `scripts/checks/` — see [scripts/README.md](scripts/README.md).
+- le refus des routes protégées sans jeton ou avec un jeton falsifié ;
+- le contrôle du rôle manager ;
+- le mode démo (toute écriture refusée, en-têtes CORS conservés, désactivation) ;
+- la garde `SECRET_KEY` au démarrage ;
+- le format des clés temporelles de l'ETL.
 
-## 🔧 Development
+Les vérifications manuelles contre une API lancée sont dans [scripts/checks/](scripts/checks/).
 
-### Project Structure
+## Déploiement
+
+Déployé sur **Render** (service web Python), avec la base sur **Neon** :
+
+| Paramètre Render | Valeur |
+| --- | --- |
+| Root directory | `backend` |
+| Build command | `pip install -r requirements.txt` |
+| Start command | `uvicorn app.main:app --host 0.0.0.0 --port $PORT` |
+| Variables | `DATABASE_URL`, `SECRET_KEY`, `DEBUG=False`, `CORS_ORIGINS=<URL Vercel>`, `GEMINI_API_KEY` |
+
+La version de Python est fixée par [.python-version](.python-version). Les versions de
+`scikit-learn` et `xgboost` sont figées dans `requirements.txt`, car les modèles `.joblib`
+doivent être relus avec la version qui les a créés.
+
+L'offre gratuite de Render met le service en veille après 15 min d'inactivité : la première
+requête suivante prend environ une minute.
+
+## Structure du dossier
 
 ```text
 backend/
-├── app/                     # FastAPI application
-│   ├── main.py              # Entry point (routers, CORS, background jobs)
-│   ├── config.py            # Settings loaded from .env
-│   ├── database.py          # SQLAlchemy engine & sessions
-│   ├── models/              # SQLAlchemy models (DB tables)
-│   ├── schemas/             # Pydantic schemas (request/response validation)
-│   ├── routers/             # API endpoints
-│   ├── services/            # Business logic
-│   │   └── ai/              # 5-layer AI engine + Gemini chatbot
-│   ├── repositories/        # Data access layer (telemetry)
-│   ├── jobs/                # Background tasks: ML inference + overdue-incident checks
-│   └── ml_models/           # Trained ML models (.joblib) — written by data-science/train_models.py
-├── analytics/               # BI endpoints (/analytics) on the data warehouse
-├── datawarehouse/           # ETL + star schema (dw_schema.sql)
-├── alembic/                 # Database migrations
-├── scripts/                 # Manual scripts — see scripts/README.md (some delete data!)
-│   ├── seed/                # Populate the database (users, machine data)
-│   ├── db/                  # Inspect / migrate / reset the database
-│   ├── etl/                 # Run and verify the data warehouse ETL
-│   ├── checks/              # Manual API checks (need a running API)
-│   └── debug/               # Debugging helpers
-├── tests/                   # Automated pytest suite (no database needed)
-├── pytest.ini               # Restricts pytest to tests/
-├── env.example              # Environment template (copy to .env)
-├── requirements.txt         # Python dependencies
-├── setup.ps1                # Automated setup (Windows)
-└── README.md                # This file
+├── app/
+│   ├── main.py              # Point d'entrée : routes, middlewares (CORS, mode démo), jobs, WebSocket
+│   ├── config.py            # Paramètres lus depuis .env
+│   ├── database.py          # Moteur et sessions SQLAlchemy
+│   ├── models/              # Tables (SQLAlchemy)
+│   ├── schemas/             # Validation des entrées/sorties (Pydantic)
+│   ├── routers/             # Routes de l'API
+│   ├── services/            # Logique métier
+│   │   └── ai/              # Moteur IA en 5 couches + chatbot Gemini
+│   ├── repositories/        # Accès aux données de télémétrie
+│   ├── jobs/                # Tâches de fond (inférence ML, échéances)
+│   └── ml_models/           # Modèles entraînés (.joblib)
+├── analytics/               # API BI sur le data warehouse
+├── datawarehouse/           # Schéma en étoile + ETL
+├── alembic/                 # Configuration des migrations
+├── scripts/                 # Scripts d'administration (voir scripts/README.md)
+│   ├── seed/  db/  etl/  checks/  debug/
+├── tests/                   # Tests automatisés (pytest)
+├── env.example              # Modèle de configuration
+├── requirements.txt         # Dépendances Python
+└── setup.ps1                # Installation automatisée (Windows)
 ```
-
-### Code Style
-
-This project follows PEP 8 style guidelines. Format code with:
-
-```bash
-# Format with black
-black app/
-
-# Lint with flake8
-flake8 app/
-```
-
-## 🔐 Security
-
-- **JWT Authentication**: Secure token-based authentication
-- **Rate Limiting**: 60 requests per minute per IP
-- **CORS**: Configured for specific origins only
-- **Input Validation**: Pydantic schemas validate all inputs
-- **SQL Injection Protection**: SQLAlchemy ORM prevents SQL injection
-
-## 📝 Environment Variables
-
-| Variable | Description | Default |
-|----------|-------------|---------|
-| DATABASE_URL | PostgreSQL connection string | - |
-| API_V1_PREFIX | API route prefix | /api |
-| PROJECT_NAME | Project name for docs | CTrack API |
-| DEBUG | Enable debug mode | True |
-| CORS_ORIGINS | Allowed CORS origins | localhost:3000 |
-| SECRET_KEY | JWT secret key | - |
-| ALGORITHM | JWT algorithm | HS256 |
-| ACCESS_TOKEN_EXPIRE_MINUTES | Token expiration | 30 |
-| RATE_LIMIT_PER_MINUTE | Rate limit | 60 |
-
-## 🚀 Deployment
-
-### Using Docker (Coming Soon)
-
-```bash
-docker build -t ctrack-api .
-docker run -p 8000:8000 ctrack-api
-```
-
-### Manual Deployment
-
-1. Set `DEBUG=False` in `.env`
-2. Generate a secure `SECRET_KEY`
-3. Use a production WSGI server (Gunicorn + Uvicorn)
-4. Set up PostgreSQL with proper credentials
-5. Configure HTTPS/SSL
-6. Set up proper logging
-7. Configure database backups
-
-## 🤝 Contributing
-
-1. Create a feature branch
-2. Make your changes
-3. Run tests
-4. Submit a pull request
-
-## 📄 License
-
-This project is proprietary software for CTrack industrial monitoring.
-
-## 👥 Authors
-
-- Development Team - CTrack Project
-
-## 📞 Support
-
-For support, please contact the development team.
