@@ -1,249 +1,257 @@
-# Colatrack (CTrack) — Supervision industrielle et maintenance prédictive
+# Colatrack (CTrack) — Industrial Monitoring and Predictive Maintenance
 
-> Plateforme web full-stack qui surveille une ligne d'embouteillage Coca-Cola, **prédit les pannes
-> 24 h à l'avance** et aide les équipes de maintenance à décider quoi faire, et quand.
+> Full-stack web platform that monitors a Coca-Cola bottling line, **predicts machine failures
+> 24 hours ahead** and helps maintenance teams decide what to do, and when.
 
-<!-- TODO : remplacer URL_VERCEL par l'adresse réelle du site -->
-**🔗 Démo en ligne : URL_VERCEL** — cliquez sur **« Voir la démo »** sur la page de connexion :
-accès immédiat, sans compte, en consultation seule.
+<!-- TODO: replace URL_VERCEL with the real address of the site -->
+**🔗 Live demo: URL_VERCEL** — click **“Voir la démo”** (“View demo”) on the login page:
+instant access, no account needed, read-only.
 
 | | |
 | --- | --- |
-| **Type** | Projet personnel de portfolio (Master), conçu et développé de bout en bout |
-| **Domaine** | Industrie 4.0, IoT, maintenance prédictive, Business Intelligence |
+| **Context** | Project carried out in collaboration with **Coca-Cola Morocco**, designed and developed end to end |
+| **Domain** | Industry 4.0, IoT, predictive maintenance, Business Intelligence |
 | **Stack** | Next.js 16 · React 19 · TypeScript · FastAPI · PostgreSQL · scikit-learn · XGBoost · Gemini |
-| **Déploiement** | Vercel (frontend) · Render (API) · Neon (PostgreSQL serverless) |
+| **Deployment** | Vercel (frontend) · Render (API) · Neon (serverless PostgreSQL) |
+| **Language** | User interface and reports in French, code and documentation in English |
 
 ---
 
-## Sommaire
+## Table of contents
 
-1. [Le problème](#1-le-problème)
-2. [Ce que fait l'application](#2-ce-que-fait-lapplication)
-3. [Ce que j'ai réalisé](#3-ce-que-jai-réalisé)
-4. [Résultats des modèles](#4-résultats-des-modèles)
-5. [Architecture](#5-architecture)
-6. [Défis techniques relevés](#6-défis-techniques-relevés)
-7. [Stack technique](#7-stack-technique)
-8. [Lancer le projet en local](#8-lancer-le-projet-en-local)
-9. [Organisation du dépôt](#9-organisation-du-dépôt)
-10. [Limites et pistes d'amélioration](#10-limites-et-pistes-damélioration)
+- [Colatrack (CTrack) — Industrial Monitoring and Predictive Maintenance](#colatrack-ctrack--industrial-monitoring-and-predictive-maintenance)
+  - [Table of contents](#table-of-contents)
+  - [1. The problem](#1-the-problem)
+  - [2. What the application does](#2-what-the-application-does)
+  - [3. What I built](#3-what-i-built)
+    - [3.1 Data — simulating a realistic plant](#31-data--simulating-a-realistic-plant)
+    - [3.2 Machine learning — 4 model families, one per business question](#32-machine-learning--4-model-families-one-per-business-question)
+    - [3.3 Decision-support engine — from prediction to action](#33-decision-support-engine--from-prediction-to-action)
+    - [3.4 Backend — a complete REST API](#34-backend--a-complete-rest-api)
+    - [3.5 Data warehouse and BI](#35-data-warehouse-and-bi)
+    - [3.6 Frontend — a business-oriented interface](#36-frontend--a-business-oriented-interface)
+    - [3.7 Production, security and quality](#37-production-security-and-quality)
+  - [4. Model results](#4-model-results)
+  - [5. Architecture](#5-architecture)
+  - [6. Technical challenges](#6-technical-challenges)
+  - [7. Tech stack](#7-tech-stack)
+  - [8. Running locally](#8-running-locally)
+  - [9. Repository layout](#9-repository-layout)
+  - [10. Limitations and next steps](#10-limitations-and-next-steps)
 
 ---
 
-## 1. Le problème
+## 1. The problem
 
-Sur une ligne d'embouteillage, deux machines sont critiques :
+On a bottling line, two machines are critical:
 
-- **l'osmoseur**, qui purifie l'eau par osmose inverse (pression membranaire, conductivité, pH, débits…) ;
-- **la remplisseuse**, qui remplit les bouteilles (volume, carbonatation, température, vibrations, rendement…).
+- the **reverse osmosis unit** (*osmoseur*), which purifies the water (membrane pressure, conductivity, pH, flow rates…);
+- the **filling machine** (*remplisseuse*), which fills the bottles (volume, carbonation, temperature, vibrations, efficiency…).
 
-Une panne non anticipée arrête toute la production. Les relevés existent, mais ils sont dispersés
-et ne disent pas **ce qui va se passer**. L'objectif de Colatrack est de passer d'une maintenance
-**réactive** (on répare après la panne) à une maintenance **prédictive** (on intervient avant).
+An unexpected breakdown stops the whole production. Measurements exist, but they are scattered
+and say nothing about **what is going to happen**. Colatrack's goal is to move from **reactive**
+maintenance (repair after the failure) to **predictive** maintenance (act before it).
 
-## 2. Ce que fait l'application
+## 2. What the application does
 
-| Module | Ce que voit l'utilisateur |
+| Module | What the user sees |
 | --- | --- |
-| **Tableau de bord** | KPI de production (rendement global, taux de récupération, production, temps d'arrêt, qualité de l'eau), courbes d'évolution, bandeau d'alertes |
-| **Prédictions IA** | Indice de santé de chaque machine, probabilité de panne à 24 h, risque qualité, durée de vie restante estimée (RUL), diagnostic de la cause probable, recommandations priorisées, variables qui expliquent la prédiction |
-| **Monitoring IoT** | Dernières lectures des capteurs et état de connexion de l'équipement |
-| **Saisie des relevés** | Formulaires validés pour enregistrer les mesures des deux machines |
-| **Incidents** | Création, assignation à un technicien, échéance, résolution, filtres et indicateurs |
-| **Techniciens** *(manager)* | Liste, fiche détaillée, statistiques d'activité, création de compte avec e-mail de bienvenue |
-| **Notifications temps réel** | Cloche alimentée par WebSocket : nouvel incident assigné, échéance dépassée… |
-| **ColaAssist** | Assistant conversationnel (Google Gemini) qui connaît la page consultée et les indicateurs affichés |
-| **Rôles** | *Technicien* et *Manager*, plus un **mode démo en lecture seule** pour les visiteurs |
+| **Dashboard** | Production KPIs (overall efficiency, recovery rate, output, downtime, water quality), trend charts, alert banner |
+| **AI predictions** | Health index of each machine, 24-hour failure probability, quality risk, estimated remaining useful life (RUL), probable root cause, prioritised recommendations, variables driving the prediction |
+| **IoT monitoring** | Latest sensor readings and device connection status |
+| **Data entry** | Validated forms to record measurements for both machines |
+| **Incidents** | Creation, assignment to a technician, deadline, resolution, filters and indicators |
+| **Technicians** *(manager)* | List, detailed profile, activity statistics, account creation with welcome e-mail |
+| **Real-time notifications** | WebSocket-powered bell: new incident assigned, overdue deadline… |
+| **ColaAssist** | Conversational assistant (Google Gemini) aware of the current page and the indicators shown |
+| **Roles** | *Technician* and *Manager*, plus a **read-only demo mode** for visitors |
 
-## 3. Ce que j'ai réalisé
+## 3. What I built
 
-### 3.1 Données — simulation d'une usine réaliste
+### 3.1 Data — simulating a realistic plant
 
-Faute de données industrielles publiques, j'ai écrit un **générateur de séries temporelles**
-([data-science/generate_dataset.py](data-science/generate_dataset.py)) qui simule 6 mois d'exploitation :
+I wrote a **time-series generator** ([data-science/generate_dataset.py](data-science/generate_dataset.py))
+that simulates 6 months of operation of the two machines:
 
-- **105 408 mesures** (1 toutes les 5 minutes, 2 machines) et **43 incidents** ;
-- bruit capteur, **usure progressive** des équipements, cycles jour/nuit et saisonniers ;
-- **corrélations physiques** entre capteurs (ex. pression ↔ conductivité) ;
-- **dérive pré-incident** de 24 à 72 h avant chaque panne, puis récupération après maintenance.
+- **105,408 measurements** (one every 5 minutes, 2 machines) and **43 incidents**;
+- sensor noise, **progressive equipment wear**, day/night and seasonal cycles;
+- **physical correlations** between sensors (e.g. pressure ↔ conductivity);
+- **pre-incident drift** 24 to 72 hours before each failure, then recovery after maintenance.
 
-J'ai ensuite mené une **analyse exploratoire** complète (distributions, corrélations, patterns
-pré-incident) et produit un rapport PDF : [docs/Rapport_Phase1_EDA_Colatrack.pdf](docs/Rapport_Phase1_EDA_Colatrack.pdf).
+I then carried out a full **exploratory data analysis** (distributions, correlations, pre-incident
+patterns) and produced a PDF report (in French): [docs/Rapport_Phase1_EDA_Colatrack.pdf](docs/Rapport_Phase1_EDA_Colatrack.pdf).
 
-### 3.2 Machine Learning — 4 familles de modèles, une par question métier
+### 3.2 Machine learning — 4 model families, one per business question
 
-| Question | Modèle | Pourquoi ce choix |
+| Question | Model | Why this choice |
 | --- | --- | --- |
-| *La machine se comporte-t-elle anormalement ?* | Isolation Forest | Non supervisé : détecte l'inhabituel sans exemples étiquetés |
-| *Va-t-elle tomber en panne dans les 24 h ?* | XGBoost | Performant sur données tabulaires déséquilibrées |
-| *Quel est son état de santé (0–100) ?* | Gradient Boosting Regressor | Régression non linéaire robuste |
-| *La qualité produit est-elle à risque ?* | Random Forest / Régression logistique | Comparaison d'un modèle complexe et d'une référence interprétable |
+| *Is the machine behaving abnormally?* | Isolation Forest | Unsupervised: spots unusual behaviour without labelled examples |
+| *Will it fail within 24 hours?* | XGBoost | Strong on imbalanced tabular data |
+| *What is its health (0–100)?* | Gradient Boosting Regressor | Robust non-linear regression |
+| *Is product quality at risk?* | Random Forest / Logistic Regression | Compares a complex model with an interpretable baseline |
 
-Le **feature engineering** ([docs/rapport_feature_engineering.md](docs/rapport_feature_engineering.md))
-transforme les mesures instantanées en signaux temporels : dérivées (vitesse de dégradation),
-moyennes glissantes sur 1 h, et **un modèle par machine** (une pression et une vitesse de
-remplissage n'ont rien de comparable).
+**Feature engineering** ([docs/rapport_feature_engineering.md](docs/rapport_feature_engineering.md), in French)
+turns instantaneous measurements into temporal signals: derivatives (rate of degradation),
+1-hour rolling means, and **one model per machine** (a pressure and a filling speed have nothing
+in common).
 
-### 3.3 Moteur d'aide à la décision — de la prédiction à l'action
+### 3.3 Decision-support engine — from prediction to action
 
-Une probabilité seule n'aide pas un technicien. J'ai donc construit, au-dessus des modèles, un
-**moteur d'analyse en 5 couches** ([backend/app/services/ai/](backend/app/services/ai/)) :
+A probability alone does not help a technician. On top of the models, I built a
+**5-layer analysis engine** ([backend/app/services/ai/](backend/app/services/ai/)):
 
-| Couche | Question | Méthode |
+| Layer | Question | Method |
 | --- | --- | --- |
-| 1. Situation | Que se passe-t-il maintenant ? | Agrégation des sorties des modèles |
-| 2. Anomalies | Quels capteurs dérivent ? | Z-score par paramètre + détection de dérive |
-| 3. Diagnostic | Pourquoi ? | Règles métier par motif de panne, avec score de confiance |
-| 4. Pronostic | Que va-t-il se passer ? | Projection des tendances, estimation de la durée de vie restante |
-| 5. Décision | Que faut-il faire ? | Recommandations avec priorité, délai, justification et impact |
-| Transverse | Pourquoi le modèle dit ça ? | Importance des variables (explicabilité) |
+| 1. Situation | What is happening now? | Aggregation of the model outputs |
+| 2. Anomalies | Which sensors are drifting? | Per-parameter z-score + drift detection |
+| 3. Diagnosis | Why? | Business rules per failure pattern, with a confidence score |
+| 4. Prognosis | What will happen? | Trend projection, remaining useful life estimate |
+| 5. Decision | What should we do? | Recommendations with priority, deadline, justification and impact |
+| Cross-cutting | Why does the model say so? | Feature importance (explainability) |
 
-Un **job d'inférence** tourne en tâche de fond toutes les 30 minutes et enregistre les
-prédictions, pour que l'interface reste rapide.
+A background **inference job** runs every 30 minutes and stores the predictions, so the
+interface stays fast.
 
-### 3.4 Backend — une API REST complète
+### 3.4 Backend — a complete REST API
 
-API **FastAPI** ([backend/](backend/)) : 60 routes, validation Pydantic, ORM SQLAlchemy,
-architecture en couches *routers → services → modèles*, documentation Swagger générée.
+**FastAPI** API ([backend/](backend/)): 60 routes, Pydantic validation, SQLAlchemy ORM,
+layered architecture *routers → services → models*, auto-generated Swagger documentation.
 
-- **Authentification JWT** et contrôle d'accès par rôle (certaines routes réservées aux managers) ;
-- **Notifications temps réel** par WebSocket, plus un job qui détecte les incidents en retard ;
-- **E-mail de bienvenue** (SMTP) à la création d'un technicien ;
-- **Chatbot** connecté à l'API Gemini, avec le contexte de la page envoyé à chaque question.
+- **JWT authentication** and role-based access control (some routes restricted to managers);
+- **Real-time notifications** over WebSocket, plus a job that detects overdue incidents;
+- **Welcome e-mail** (SMTP) when a technician account is created;
+- **Chatbot** connected to the Gemini API, with the page context sent with every question.
 
-### 3.5 Data Warehouse et BI
+### 3.5 Data warehouse and BI
 
-Pour séparer les requêtes analytiques des données opérationnelles, j'ai conçu un
-**schéma en étoile** dans PostgreSQL ([backend/datawarehouse/dw_schema.sql](backend/datawarehouse/dw_schema.sql)) :
+To separate analytical queries from operational data, I designed a
+**star schema** in PostgreSQL ([backend/datawarehouse/dw_schema.sql](backend/datawarehouse/dw_schema.sql)):
 
-- dimensions : `dim_time` (granularité horaire), `dim_technician` ;
-- faits : `fact_osmoseur_hourly`, `fact_remplisseuse_hourly`, `fact_incident`.
+- dimensions: `dim_time` (hourly grain), `dim_technician`;
+- facts: `fact_osmoseur_hourly`, `fact_remplisseuse_hourly`, `fact_incident`.
 
-Un **ETL** idempotent l'alimente, et une couche d'API dédiée ([backend/analytics/](backend/analytics/))
-sert les KPI, les séries temporelles (heure / jour / mois), le classement des techniciens et les
-corrélations (fonction SQL `CORR`).
+An idempotent **ETL** loads it, and a dedicated API layer ([backend/analytics/](backend/analytics/))
+serves KPIs, time series (hour / day / month), technician rankings and correlations
+(SQL `CORR` function).
 
-### 3.6 Frontend — une interface métier
+### 3.6 Frontend — a business-oriented interface
 
-Application **Next.js 16 / React 19 / TypeScript** ([frontend/](frontend/)) : 8 écrans, graphiques
-Recharts, composants réutilisables, état global (authentification, données), couche d'appels
-API centralisée et typée.
+**Next.js 16 / React 19 / TypeScript** application ([frontend/](frontend/)): 8 screens, Recharts
+charts, reusable components, global state (authentication, data), centralised and typed API layer.
 
-### 3.7 Mise en production, sécurité et qualité
+### 3.7 Production, security and quality
 
-- **Déploiement** : frontend sur Vercel, API sur Render, base sur **Neon** (PostgreSQL serverless).
-  Migration complète depuis un PostgreSQL local.
-- **Sécurité** : le serveur refuse de démarrer en production avec une clé JWT faible, aucun mot de
-  passe dans le code, routes sensibles protégées par rôle, CORS restreint, **mode démo en lecture
-  seule** imposé côté serveur (pas seulement masqué dans l'interface).
-- **Tests automatisés** (pytest, 27 tests) : contrôle d'accès, mode démo, garde de sécurité au
-  démarrage, clés temporelles de l'ETL. Ils s'exécutent **sans base de données**.
-- **Code organisé** et documenté : un README par partie, scripts d'administration classés par
-  niveau de risque.
+- **Deployment**: frontend on Vercel, API on Render, database on **Neon** (serverless PostgreSQL).
+  Full migration from a local PostgreSQL instance.
+- **Security**: the server refuses to start in production with a weak JWT key, no password in
+  the code, sensitive routes protected by role, restricted CORS, **read-only demo mode** enforced
+  server-side (not just hidden in the UI).
+- **Automated tests** (pytest, 27 tests): access control, demo mode, startup security guard,
+  ETL time keys. They run **without any database**.
+- **Organised, documented code**: one README per part, admin scripts labelled by risk level.
 
-## 4. Résultats des modèles
+## 4. Model results
 
-Évaluation sur un jeu de test de **10 541 mesures** non vues à l'entraînement
-(détail : [data-science/outputs/reports/ml_metrics.json](data-science/outputs/reports/ml_metrics.json)).
+Evaluated on a test set of **10,541 measurements** unseen during training
+(details: [data-science/outputs/reports/ml_metrics.json](data-science/outputs/reports/ml_metrics.json)).
 
-| Modèle | Machine | Résultat |
+| Model | Machine | Result |
 | --- | --- | --- |
-| Panne à 24 h (XGBoost) | Osmoseur | ROC-AUC **0,995** · rappel des pannes **98 %** · précision 75 % |
-| Panne à 24 h (XGBoost) | Remplisseuse | ROC-AUC **0,989** · rappel des pannes **95 %** · précision 73 % |
-| Indice de santé (GBR) | Osmoseur / Remplisseuse | Erreur moyenne (MAE) de **1,0** / **1,3** point |
-| Risque qualité (Random Forest) | Remplisseuse | Exactitude 83 % · ROC-AUC 0,81 |
+| 24-hour failure (XGBoost) | Osmosis unit | ROC-AUC **0.995** · failure recall **98%** · precision 75% |
+| 24-hour failure (XGBoost) | Filling machine | ROC-AUC **0.989** · failure recall **95%** · precision 73% |
+| Health index (GBR) | Osmosis / Filling | Mean absolute error (MAE) of **1.0** / **1.3** points |
+| Quality risk (Random Forest) | Filling machine | Accuracy 83% · ROC-AUC 0.81 |
 
-**Lecture métier :** le modèle de panne privilégie le **rappel**. Il manque très peu de pannes
-réelles, au prix de quelques fausses alertes, ce qui est le bon compromis quand une panne coûte
-bien plus cher qu'une inspection.
+**Business reading:** the failure model favours **recall**. It misses very few real failures at
+the cost of a few false alarms, which is the right trade-off when a breakdown costs far more than
+an inspection.
 
-> ⚠️ Ces scores sont obtenus sur des **données simulées**, où les signaux pré-panne sont plus
-> nets que dans une vraie usine. Ils valident la chaîne complète, pas une performance terrain.
+> ⚠️ These scores come from **simulated data**, where pre-failure signals are cleaner than in a
+> real plant. They validate the whole pipeline, not field performance.
 
 ## 5. Architecture
 
 ```mermaid
 flowchart LR
-    U[Navigateur] -->|HTTPS| F[Frontend Next.js<br/>Vercel]
-    F -->|REST + JWT| B[API FastAPI<br/>Render]
+    U[Browser] -->|HTTPS| F[Next.js frontend<br/>Vercel]
+    F -->|REST + JWT| B[FastAPI API<br/>Render]
     F <-->|WebSocket| B
     B --> DB[(PostgreSQL Neon)]
-    B --> ML[Modèles ML<br/>.joblib]
-    B --> G[API Gemini]
-    J[Jobs de fond<br/>toutes les 30 min] --> B
+    B --> ML[ML models<br/>.joblib]
+    B --> G[Gemini API]
+    J[Background jobs<br/>every 30 min] --> B
     subgraph DB_detail [PostgreSQL]
-      OP[Tables opérationnelles<br/>mesures, incidents, users]
-      DW[Schéma dw<br/>étoile]
+      OP[Operational tables<br/>measurements, incidents, users]
+      DW[dw schema<br/>star]
       OP -->|ETL| DW
     end
-    DS[data-science/<br/>génération + entraînement] -->|écrit| ML
+    DS[data-science/<br/>generation + training] -->|writes| ML
 ```
 
-## 6. Défis techniques relevés
+## 6. Technical challenges
 
-| Problème rencontré | Solution |
+| Problem | Solution |
 | --- | --- |
-| L'ETL ligne par ligne prenait plusieurs minutes vers la base distante et était interrompu | Réécriture en **requêtes ensemblistes** (`INSERT … SELECT`, `generate_series`, `ON CONFLICT`) : **~25 s** |
-| Clés temporelles fausses dans l'entrepôt (format `HH` = heure sur 12 h en PostgreSQL) | Passage à `HH24` en UTC, couvert par un test automatisé |
-| Base serverless gratuite (Neon) : quota de calcul limité | Jobs de fond espacés à 30 min pour laisser la base se mettre en veille |
-| Envoyer des notifications WebSocket depuis des routes synchrones | Boucle asynchrone partagée et `run_coroutine_threadsafe` |
-| Modèles entraînés illisibles après une mise à jour de scikit-learn | Versions de dépendances **figées** (`scikit-learn==1.6.1`) |
-| Montrer le projet sans exposer la base de production | **Mode démo** : jeton signé portant une mention « démo », toute écriture rejetée par un middleware |
+| The row-by-row ETL took several minutes against the remote database and kept being interrupted | Rewritten with **set-based queries** (`INSERT … SELECT`, `generate_series`, `ON CONFLICT`): **~25 s** |
+| Wrong time keys in the warehouse (PostgreSQL `HH` is a 12-hour format) | Switched to `HH24` in UTC, covered by an automated test |
+| Free serverless database (Neon) with a limited compute quota | Background jobs spaced to 30 min so the database can scale to zero |
+| Pushing WebSocket notifications from synchronous routes | Shared event loop and `run_coroutine_threadsafe` |
+| Trained models unreadable after a scikit-learn upgrade | **Pinned** dependency versions (`scikit-learn==1.6.1`) |
+| Showing the project without exposing the production database | **Demo mode**: signed token carrying a “demo” claim, every write rejected by a middleware |
 
-## 7. Stack technique
+## 7. Tech stack
 
-| Domaine | Technologies |
+| Area | Technologies |
 | --- | --- |
 | Frontend | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4, Recharts, Framer Motion |
 | Backend | Python 3.12, FastAPI, SQLAlchemy 2, Pydantic 2, JWT (python-jose, bcrypt), WebSockets, slowapi |
-| Données | PostgreSQL (Neon), schéma en étoile, ETL SQL |
+| Data | PostgreSQL (Neon), star schema, SQL ETL |
 | Data science | pandas, NumPy, scikit-learn, XGBoost, imbalanced-learn, Matplotlib / Seaborn |
-| IA générative | Google Gemini (API REST) |
-| Qualité | pytest, ESLint, TypeScript strict |
-| Déploiement | Vercel, Render, Neon, Git / GitHub |
+| Generative AI | Google Gemini (REST API) |
+| Quality | pytest, ESLint, strict TypeScript |
+| Deployment | Vercel, Render, Neon, Git / GitHub |
 
-## 8. Lancer le projet en local
+## 8. Running locally
 
-Prérequis : Node.js ≥ 22, Python 3.12, PostgreSQL (local ou Neon).
+Requirements: Node.js ≥ 22, Python 3.12, PostgreSQL (local or Neon).
 
 ```bash
 # 1. Backend
 cd backend
 python -m venv .venv
-.venv\Scripts\activate              # Linux/Mac : source .venv/bin/activate
+.venv\Scripts\activate              # Linux/Mac: source .venv/bin/activate
 pip install -r requirements.txt
-copy env.example .env               # puis renseigner DATABASE_URL et SECRET_KEY
+copy env.example .env               # then fill in DATABASE_URL and SECRET_KEY
 
 # 2. Frontend
 cd ../frontend
 npm install
 
-# 3. Lancer les deux serveurs (depuis frontend/)
+# 3. Start both servers (from frontend/)
 npm run dev
 ```
 
-- Application : <http://localhost:3000>
-- Documentation interactive de l'API : <http://localhost:8000/docs>
+- Application: <http://localhost:3000>
+- Interactive API documentation: <http://localhost:8000/docs>
 
-Initialisation de la base (comptes, données de démonstration, entrepôt) : voir
+Database setup (accounts, demo data, warehouse): see
 [backend/README.md](backend/README.md#installation).
 
-## 9. Organisation du dépôt
+## 9. Repository layout
 
 ```text
 Cola-track/
-├── frontend/        → Application web Next.js          (voir frontend/README.md)
-├── backend/         → API FastAPI, moteur IA, ETL, BI    (voir backend/README.md)
-├── data-science/    → Génération des données, EDA, entraînement des modèles (voir data-science/README.md)
-└── docs/            → Rapports : analyse exploratoire (PDF), feature engineering
+├── frontend/        → Next.js web application              (see frontend/README.md)
+├── backend/         → FastAPI API, AI engine, ETL, BI         (see backend/README.md)
+├── data-science/    → Data generation, EDA, model training   (see data-science/README.md)
+└── docs/            → Reports (in French): exploratory analysis (PDF), feature engineering
 ```
 
-## 10. Limites et pistes d'amélioration
+## 10. Limitations and next steps
 
-- **Données simulées** : prochaine étape, valider les modèles sur des données réelles de capteurs.
-- **Page Énergie** : maquette avec données statiques, à brancher sur de vrais compteurs.
-- **Migrations de schéma** : Alembic est configuré mais les tables sont encore créées au démarrage
-  en développement ; générer des migrations versionnées.
-- **Ré-entraînement** : automatiser le ré-entraînement des modèles et suivre la dérive des données (MLOps).
-- **Tests** : étendre la couverture aux services métier et ajouter des tests end-to-end du frontend.
+- **Simulated data**: next step, validate the models on real sensor data.
+- **Energy page**: mock-up with static data, to be connected to real meters.
+- **Schema migrations**: Alembic is configured but tables are still created at startup in
+  development; generate versioned migrations.
+- **Retraining**: automate model retraining and monitor data drift (MLOps).
+- **Tests**: extend coverage to business services and add end-to-end frontend tests.

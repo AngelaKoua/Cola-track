@@ -1,67 +1,67 @@
-# Scripts utilitaires du backend
+# Backend utility scripts
 
-Scripts à lancer **à la main**, depuis `backend/`, sous forme de module (pour que `app` soit importable) :
+Scripts to run **by hand**, from `backend/`, as modules (so that `app` can be imported):
 
 ```powershell
-.venv\Scripts\python -m scripts.<dossier>.<nom_du_script>
-# exemple : .venv\Scripts\python -m scripts.etl.run_etl
+.venv\Scripts\python -m scripts.<folder>.<script_name>
+# example: .venv\Scripts\python -m scripts.etl.run_etl
 ```
 
-> ⚠️ **Ils utilisent la base indiquée par `DATABASE_URL` dans `backend/.env`** : si elle pointe vers Neon,
-> c'est la base de **production**. Vérifiez-la avant de lancer un script marqué 🔴 ou 🟠.
+> ⚠️ **They use the database set by `DATABASE_URL` in `backend/.env`**: if it points to Neon,
+> that is the **production** database. Check it before running a script marked 🔴 or 🟠.
 
-Légende : 🟢 lecture seule · 🟠 ajoute ou modifie des données · 🔴 **efface des données**
+Legend: 🟢 read-only · 🟠 adds or modifies data · 🔴 **deletes data**
 
-Les tests automatisés ne sont pas ici mais dans [`../tests/`](../tests/) (`pytest`), et ils ne touchent jamais à une base de données.
+Automated tests are not here but in [`../tests/`](../tests/) (`pytest`), and they never touch a database.
 
-## `seed/` : remplir la base
+## `seed/`: populate the database
 
-| Script | Effet |
+| Script | Effect |
 | --- | --- |
-| `seed_users.py` | 🟠 Crée les comptes `technician` et `manager` s'ils n'existent pas (mot de passe aléatoire affiché une fois, ou lu dans `SEED_TECHNICIAN_PASSWORD` / `SEED_MANAGER_PASSWORD`) |
-| `seed_realistic_data_2026.py` | 🔴 **Efface toutes les mesures** osmoseur et remplisseuse, puis insère des données de démonstration 2026 |
-| `seed_realistic_data.py` | 🔴 **Efface toutes les mesures**, puis insère des données de démonstration (ancienne version) |
-| `seed_data.py` | 🟠 Ajoute des mesures aléatoires simples |
+| `seed_users.py` | 🟠 Creates the `technician` and `manager` accounts if missing (random password printed once, or read from `SEED_TECHNICIAN_PASSWORD` / `SEED_MANAGER_PASSWORD`) |
+| `seed_realistic_data_2026.py` | 🔴 **Deletes all** osmosis and filling machine **measurements**, then inserts 2026 demo data |
+| `seed_realistic_data.py` | 🔴 **Deletes all measurements**, then inserts demo data (older version) |
+| `seed_data.py` | 🟠 Adds simple random measurements |
 
-## `etl/` : data warehouse (schéma `dw`)
+## `etl/`: data warehouse (`dw` schema)
 
-| Script | Effet |
+| Script | Effect |
 | --- | --- |
-| `run_etl.py` | 🟠 Remplit le data warehouse à partir des tables opérationnelles (peut être relancé sans créer de doublons) |
-| `load_remplisseuse.py` | 🟠 Recharge uniquement les faits remplisseuse |
-| `verify_pipeline.py` | 🟢 Vérifie le contenu du data warehouse et l'endpoint `/analytics/dashboard/overview` (API lancée) |
+| `run_etl.py` | 🟠 Loads the data warehouse from the operational tables (can be re-run without creating duplicates) |
+| `load_remplisseuse.py` | 🟠 Reloads the filling machine facts only |
+| `verify_pipeline.py` | 🟢 Checks the warehouse content and the `/analytics/dashboard/overview` endpoint (API running) |
 
-## `db/` : inspection et maintenance de la base
+## `db/`: database inspection and maintenance
 
-| Script | Effet |
+| Script | Effect |
 | --- | --- |
-| `inspect_db.py` | 🟢 Liste les tables et leurs colonnes |
-| `check_db.py` | 🟢 Teste la connexion |
-| `check_data.py`, `verify_record.py` | 🟢 Vérifient la présence de mesures |
-| `check_users_content.py` | 🟢 Liste les utilisateurs |
-| `add_timestamp_columns.py` | 🟠 Migration ponctuelle : ajoute les colonnes `created_at` / `updated_at` |
-| `tmp_migrate_fk.py` | 🟠 Migration ponctuelle : clé étrangère des notifications en `ON DELETE CASCADE` |
-| `clear_dw.py` | 🔴 **Vide les tables de faits** du data warehouse |
-| `drop_tables.py` | 🔴 **Supprime les tables** de mesures (et leurs données) |
+| `inspect_db.py` | 🟢 Lists tables and their columns |
+| `check_db.py` | 🟢 Tests the connection |
+| `check_data.py`, `verify_record.py` | 🟢 Check that measurements exist |
+| `check_users_content.py` | 🟢 Lists users |
+| `add_timestamp_columns.py` | 🟠 One-off migration: adds the `created_at` / `updated_at` columns |
+| `tmp_migrate_fk.py` | 🟠 One-off migration: notifications foreign key set to `ON DELETE CASCADE` |
+| `clear_dw.py` | 🔴 **Empties the fact tables** of the data warehouse |
+| `drop_tables.py` | 🔴 **Drops the measurement tables** (and their data) |
 
-## `checks/` : vérifications manuelles de l'API
+## `checks/`: manual API checks
 
-La plupart nécessitent l'API lancée sur `http://localhost:8000`.
+Most of them need the API running on `http://localhost:8000`.
 
-| Script | Effet |
+| Script | Effect |
 | --- | --- |
-| `check_login.py` | 🟢 Teste la connexion du compte `technician` (mot de passe dans `TEST_TECHNICIAN_PASSWORD`) |
-| `check_ai_chat.py`, `check_ai_chat_expert.py` | 🟢 Envoient une question au chatbot (consomme du quota Gemini) |
-| `verify_scenarios.py` | 🟢 Vérifie que les scénarios de dérive sont visibles dans les données |
-| `check_incident_http.py` | 🟠 Crée un incident via l'API |
-| `create_test_incident.py` | 🟠 Crée un incident de test directement en base |
-| `check_incident_flow.py` | 🟠 Parcours complet d'un incident (création, mise à jour, résolution) |
-| `delete_first_incident.py` | 🔴 **Supprime le premier incident** trouvé en base |
+| `check_login.py` | 🟢 Tests logging in as `technician` (password in `TEST_TECHNICIAN_PASSWORD`) |
+| `check_ai_chat.py`, `check_ai_chat_expert.py` | 🟢 Send a question to the chatbot (uses Gemini quota) |
+| `verify_scenarios.py` | 🟢 Checks that drift scenarios are visible in the data |
+| `check_incident_http.py` | 🟠 Creates an incident through the API |
+| `create_test_incident.py` | 🟠 Creates a test incident directly in the database |
+| `check_incident_flow.py` | 🟠 Full incident lifecycle (creation, update, resolution) |
+| `delete_first_incident.py` | 🔴 **Deletes the first incident** found in the database |
 
-## `debug/` : diagnostic
+## `debug/`: diagnostics
 
-| Script | Effet |
+| Script | Effect |
 | --- | --- |
-| `debug_start.py` | 🟢 Vérifie que l'application se charge |
-| `debug_db.py` | 🟢 Diagnostic de connexion et d'encodage |
-| `debug_remplisseuse.py` | 🟠 Rejoue pas à pas l'ETL remplisseuse (réécrit une ligne de faits) |
+| `debug_start.py` | 🟢 Checks that the application loads |
+| `debug_db.py` | 🟢 Connection and encoding diagnostics |
+| `debug_remplisseuse.py` | 🟠 Replays the filling machine ETL step by step (rewrites one fact row) |
