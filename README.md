@@ -1,4 +1,4 @@
-# Colatrack (CTrack) — Industrial Monitoring and Predictive Maintenance
+# Colatrack (CTrack) - Industrial Monitoring and Predictive Maintenance
 
 > Full-stack web platform that monitors a Coca-Cola bottling line, **predicts machine failures
 > 24 hours ahead** and helps maintenance teams decide what to do, and when.
